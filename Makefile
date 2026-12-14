@@ -6,6 +6,7 @@ test: build
 	go test -race ./...
 	go vet ./...
 	python3 test/smoke.py --binary ./bin/smgctl
+	python3 test/fleet.py --binary ./bin/smgctl
 demo: build
 	python3 test/demo.py --binary ./bin/smgctl
 real-test: build

@@ -17,14 +17,19 @@ import (
 )
 
 type Gateway struct {
-	Username    string `json:"username,omitempty"`
-	PasswordEnv string `json:"password-env,omitempty"`
-	Server      string `json:"server"`
-	TokenEnv    string `json:"token-env,omitempty"`
-	CA          string `json:"ca-file,omitempty"`
+	Members     []string `json:"members,omitempty"`
+	AuthScope   string   `json:"auth-scope,omitempty"`
+	Username    string   `json:"username,omitempty"`
+	PasswordEnv string   `json:"password-env,omitempty"`
+	Server      string   `json:"server"`
+	TokenEnv    string   `json:"token-env,omitempty"`
+	CA          string   `json:"ca-file,omitempty"`
 }
 
 func (g Gateway) validateAuth() error {
+	if g.AuthScope != "" && g.AuthScope != "auto" && g.AuthScope != "all" {
+		return errors.New("auth scope must be auto or all")
+	}
 	if g.Username == "" && g.PasswordEnv == "" {
 		return nil
 	}
@@ -90,6 +95,20 @@ func managerFor(c Config, contextName, server, state string, timeout time.Durati
 		g = Gateway{Server: server, TokenEnv: "SMG_TOKEN"}
 		contextName = "override"
 	}
+	if len(g.Members) > 0 {
+		if err := c.validateMesh(contextName); err != nil {
+			return Manager{}, "", err
+		}
+		mesh := Manager{C: Client{Base: g.display()}}
+		for _, member := range g.Members {
+			child, _, err := managerFor(c, member, "", state, timeout)
+			if err != nil {
+				return Manager{}, "", fmt.Errorf("%s: %w", member, err)
+			}
+			mesh.C.members = append(mesh.C.members, meshMember{member, child})
+		}
+		return mesh, contextName, nil
+	}
 	if g.Server == "" {
 		g.Server = "http://127.0.0.1:30000"
 	}
@@ -145,7 +164,7 @@ func managerFor(c Config, contextName, server, state string, timeout time.Durati
 		contextName = "default"
 	}
 	client := Client{
-		Base: base, Token: token, Username: g.Username, Password: password,
+		Base: base, alwaysAuth: g.AuthScope == "all", Token: token, Username: g.Username, Password: password,
 		HTTP: &http.Client{Timeout: timeout, Transport: tr, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 	}
 	dir := filepath.Join(state, fmt.Sprintf("%x", sha256.Sum256([]byte(base))))

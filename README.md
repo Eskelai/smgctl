@@ -62,6 +62,7 @@ smgctl get workers -l pool=gpu -o json
 smgctl describe worker worker-01
 smgctl get models
 smgctl get loads --watch --interval 2s
+smgctl get workers --watch --interval 2s
 ```
 
 Press Ctrl+C to stop watching. Use `--context lab` to select a saved context for one command. Use an exact URL or UUID when a worker name is ambiguous. Worker and load listings support `-o json` and `-o yaml`.
@@ -85,6 +86,35 @@ Use HTTPS. The CLI and dashboard read the password when opening the context. The
 
 For an SMG Bearer key, use `--token-env` as shown above. A context accepts one authentication method.
 
+### Bearer proxies and member identity
+
+For a proxy that authenticates every request, set the scope on its context.
+
+```sh
+smgctl config set-context proxy --server https://proxy.example.net --token-env SMG_TOKEN --auth-scope all
+smgctl --context proxy get models
+smgctl --context proxy get loads
+```
+
+The default `auto` omits Bearer credentials on `/v1/models`, `/loads` and `/health`. `all` includes them on every gateway request. Basic authentication already covers every path. If the gateway returns `X-Upstream`, the CLI prints it on stderr so JSON and YAML stay parseable. The dashboard shows the responding backend for the active view.
+
+### Inspect a mesh
+
+Create a context for each direct gateway, then group them. Each member keeps its own credentials, CA, inventory, worker IDs and pause journals.
+
+```sh
+smgctl config set-context east --server https://east.example.net --token-env EAST_TOKEN
+smgctl config set-context west --server https://west.example.net --token-env WEST_TOKEN
+smgctl config set-context fleet --members east,west
+smgctl --context fleet get workers -o wide
+smgctl --context fleet get workers -o json
+smgctl --context fleet tui
+```
+
+Worker lists group registrations by exact URL. For example, `east=ready west=absent` shows a worker missing from the west registry. JSON keeps the full per-member rows in `members` with `null` for an absent registration. A failed member read fails the snapshot. Model and load rows identify their source member.
+
+A worker at `http://proxy/w1` appears as `proxy/w1` unless it has a name label. Use `w1` when unique, or the full URL to disambiguate. The worker type column uses rank roles from `engine_load.loads`. Type `:pd` and press Enter to inspect prefill and decode ranks grouped by role.
+
 ## Themes
 
 The dashboard defaults to **Gruvbox Dark**. Choose the original palette with `smgctl tui --theme classic` or set `export SMGCTL_THEME=classic` in your shell profile. The flag takes precedence over the environment.
@@ -103,7 +133,7 @@ Run `smgctl tui` for interactive management or `smgctl --read-only tui` for insp
 | `j` / `k` or arrows | Move selection |
 | Enter | Inspect a worker or select a context |
 | `/` | Filter the current view |
-| `:workers`, `:paused`, `:loads`, `:models`, `:ctx` | Switch views |
+| `:workers`, `:paused`, `:pd`, `:loads`, `:models`, `:ctx` | Switch views |
 | `a` / `e` | Add a worker or patch the selection |
 | Ctrl+S | Validate and review a JSON or YAML manifest |
 | `c` / `u` | Cordon or uncordon |
@@ -152,6 +182,20 @@ smgctl uncordon worker-01
 
 For an existing worker created outside smgctl, import the complete original registration first with `smgctl inventory import -f full-worker.yaml`. Verify all settings, including those omitted by the gateway API. A restored worker may receive a new UUID and lose routing cache history.
 
+### Restore a worker that requires an API key
+
+Pass the worker key variable name on **each cordon**. Keep the key value out of the manifest. Set the variable in the environment of the process that runs `uncordon`. For a worker managed outside smgctl, supply the original registration with `--spec` or import it on each direct member first.
+
+```sh
+smgctl --context fleet cordon w1 --spec worker.yaml --api-key-env ENGINE_KEY
+# After maintenance, make ENGINE_KEY available to this shell.
+smgctl --context fleet uncordon w1
+```
+
+The journal stores the variable name. Only the outgoing registration request receives the resolved `api_key`. An empty or missing key stops resume before registration. After SMG reports ready, smgctl checks for engine metadata for up to three seconds. A warning means the registration completed but engine discovery needs investigation. Verify model metadata and probes before relying on the worker.
+
+Mesh contexts support CLI cordon and uncordon. The dashboard is read-only for a mesh. Select a direct member for other changes or recovery. Both commands check all member targets before starting, then run in order and stop on the first failure. Earlier changes persist. [Recover a partial operation](docs/recovery.md#partial-mesh-operations).
+
 Use regular, locally managed workers. Discovery-managed workers and known DP/PD layouts are excluded from maintenance operations. See [cordon and recovery](docs/recovery.md) for interrupted operations, local locks and deployment limits.
 
 ## Destructive operations
@@ -176,6 +220,8 @@ smgctl cache flush --all --yes
 - `make real-test` uses Bash and Docker Compose to run SMG 1.15.0, two CPU mock engines and a file-discovery gateway.
 
 Release tags beginning with `v` build Linux amd64 and arm64 archives with SHA-256 checksums.
+
+See the [changelog](CHANGELOG.md) for release history.
 
 ## License
 

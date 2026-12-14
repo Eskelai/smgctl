@@ -160,6 +160,9 @@ func (m Manager) localWorker(ctx context.Context, key string) (Obj, error) {
 	if e != nil {
 		return nil, e
 	}
+	if isPD(w) {
+		return nil, pdError
+	}
 	if str(w, "id") == "" || unsupported(w) {
 		return nil, errors.New("unsupported worker ownership/type")
 	}
@@ -168,7 +171,10 @@ func (m Manager) localWorker(ctx context.Context, key string) (Obj, error) {
 		return nil, e
 	}
 	owned, e := resolve(local, str(w, "id"))
-	if e != nil || str(owned, "id") != str(w, "id") || visibleFingerprint(owned) != visibleFingerprint(w) {
+	if isPD(owned) {
+		return nil, pdError
+	}
+	if unsupported(owned) || e != nil || str(owned, "id") != str(w, "id") || visibleFingerprint(owned) != visibleFingerprint(w) {
 		return nil, errors.New("worker identity or configuration could not be confirmed as local")
 	}
 	return owned, nil
@@ -329,6 +335,9 @@ func (m Manager) edit(ctx context.Context, key, method string, spec Obj) error {
 	}
 }
 func (m Manager) loads(ctx context.Context) (Obj, error) {
+	if len(m.C.members) > 0 {
+		return m.meshData(ctx, "loads")
+	}
 	var o Obj
 	e := m.C.call(ctx, "GET", "/loads", nil, &o)
 	if e == nil {
@@ -339,6 +348,9 @@ func (m Manager) loads(ctx context.Context) (Obj, error) {
 	return o, e
 }
 func (m Manager) models(ctx context.Context) (Obj, error) {
+	if len(m.C.members) > 0 {
+		return m.meshData(ctx, "data")
+	}
 	var o Obj
 	e := m.C.call(ctx, "GET", "/v1/models", nil, &o)
 	return o, e

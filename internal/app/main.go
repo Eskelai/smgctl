@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"time"
@@ -28,6 +29,10 @@ func (e APIError) Error() string { return fmt.Sprintf("SMG HTTP %d", e.Code) }
 func missing(e error) bool       { var a APIError; return errors.As(e, &a) && a.Code == 404 }
 
 type Client struct {
+	alwaysAuth         bool
+	warn               func(string)
+	members            []meshMember
+	upstream           *string
 	Base, Token        string
 	Username, Password string
 	HTTP               *http.Client
@@ -51,7 +56,7 @@ func (c Client) call(ctx context.Context, method, path string, body any, out any
 	}
 	if c.Username != "" {
 		req.SetBasicAuth(c.Username, c.Password)
-	} else if c.Token != "" && path != "/v1/models" && path != "/loads" && path != "/health" {
+	} else if c.Token != "" && (c.alwaysAuth || path != "/v1/models" && path != "/loads" && path != "/health") {
 		req.Header.Set("Authorization", "Bearer "+c.Token)
 	}
 	res, e := c.HTTP.Do(req)
@@ -59,6 +64,9 @@ func (c Client) call(ctx context.Context, method, path string, body any, out any
 		return e
 	}
 	defer res.Body.Close()
+	if c.upstream != nil {
+		*c.upstream = safeText(res.Header.Get("X-Upstream"))
+	}
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
 		return APIError{res.StatusCode}
 	}
@@ -140,14 +148,35 @@ func name(w Obj) string {
 	}
 	u, e := url.Parse(str(w, "url"))
 	if e == nil && u.Hostname() != "" {
+		if suffix := strings.TrimRight(u.EscapedPath(), "/"); suffix != "" {
+			return u.Hostname() + suffix
+		}
 		return u.Hostname()
 	}
 	return str(w, "url")
 }
+func matchesWorker(w Obj, key string) bool {
+	if key == "" {
+		return false
+	}
+	if key == str(w, "id") || key == str(w, "url") || key == name(w) {
+		return true
+	}
+	u, err := url.Parse(str(w, "url"))
+	if err != nil {
+		return false
+	}
+	suffix := strings.TrimRight(u.EscapedPath(), "/")
+	if suffix == "" {
+		return false
+	}
+	return key == u.Hostname()+suffix || key == path.Base(suffix)
+}
+
 func resolve(ws []Obj, key string) (Obj, error) {
 	var found []Obj
 	for _, w := range ws {
-		if str(w, "id") == key || str(w, "url") == key || name(w) == key {
+		if matchesWorker(w, key) {
 			found = append(found, w)
 		}
 	}
@@ -158,10 +187,12 @@ func resolve(ws []Obj, key string) (Obj, error) {
 }
 
 type Record struct {
-	ID    string `json:"previous_id"`
-	Spec  Obj    `json:"spec"`
-	Phase string `json:"phase"`
-	NewID string `json:"new_id,omitempty"`
+	APIKeyEnv    string   `json:"api_key_env,omitempty"`
+	EngineLabels []string `json:"engine_labels,omitempty"`
+	ID           string   `json:"previous_id"`
+	Spec         Obj      `json:"spec"`
+	Phase        string   `json:"phase"`
+	NewID        string   `json:"new_id,omitempty"`
 }
 type Manager struct {
 	C   Client
@@ -199,100 +230,63 @@ func (m Manager) records() ([]Record, error) {
 func (m Manager) save(r Record) error {
 	return statefile.WriteJSON(m.path(r.ID), r)
 }
-func (m Manager) cordon(ctx context.Context, key string, spec Obj) error {
-	unlock, e := m.lock()
-	if e != nil {
-		return e
-	}
-	defer unlock()
-	if e = m.guardPending(); e != nil {
-		return e
-	}
+func (m Manager) prepareCordon(ctx context.Context, key string, spec Obj, env string) (Record, error) {
 	w, e := m.localWorker(ctx, key)
 	if e != nil {
-		return e
+		return Record{}, e
 	}
 	id := str(w, "id")
 	if id == "" || str(w, "status") != "ready" {
-		return errors.New("worker must be ready with an ID")
+		return Record{}, errors.New("worker must be ready with an ID")
 	}
 	if spec == nil {
 		spec, e = m.loadInventory(w)
 		if e != nil {
-			return e
+			return Record{}, e
 		}
 	}
 	if spec == nil || str(spec, "url") != str(w, "url") {
-		return errors.New("provide original complete registration spec with --spec; URL must match")
+		return Record{}, errors.New("provide original complete registration spec with --spec; URL must match")
 	}
 	if str(w, "worker_type") != "regular" || unsupported(w) || unsupported(spec) {
-		return errors.New("only regular workers supported in this POC")
+		return Record{}, errors.New("only locally managed regular workers can be cordoned")
 	}
 	if e = validateSpec(spec); e != nil {
-		return e
+		return Record{}, e
 	}
 	if e = checkSpecMatches(spec, w); e != nil {
-		return e
+		return Record{}, e
 	}
 	rs, e := m.records()
 	if e != nil {
-		return e
+		return Record{}, e
 	}
 	for _, r := range rs {
 		if str(r.Spec, "url") == str(spec, "url") {
-			return errors.New("existing pause journal; reconcile manually")
+			return Record{}, errors.New("existing pause journal; reconcile manually")
 		}
 	}
-	r := Record{ID: id, Spec: spec, Phase: "Cordoning"}
-	if e = m.save(r); e != nil {
+
+	return Record{ID: id, Spec: spec, Phase: "Cordoning", APIKeyEnv: env, EngineLabels: engineLabelKeys(w, spec)}, nil
+}
+
+func (m Manager) deregister(ctx context.Context, r Record) error {
+	if e := m.save(r); e != nil {
 		return e
 	}
-	if e = m.C.remove(ctx, id); e != nil {
+	if e := m.C.remove(ctx, r.ID); e != nil {
 		return fmt.Errorf("pause not confirmed; journal retained: %w", e)
 	}
 	r.Phase = "Paused"
 	return m.save(r)
 }
-func (m Manager) uncordon(ctx context.Context, key string) error {
-	unlock, e := m.lock()
-	if e != nil {
-		return e
-	}
-	defer unlock()
-	if e = m.guardPending(); e != nil {
-		return e
-	}
-	rs, e := m.records()
-	if e != nil {
-		return e
-	}
-	var found []Record
-	for _, r := range rs {
-		if key == r.ID || key == name(r.Spec) || key == str(r.Spec, "url") {
-			found = append(found, r)
-		}
-	}
-	if len(found) != 1 {
-		return errors.New("expected exactly one matching pause record")
-	}
-	r := found[0]
-	if r.Phase != "Paused" {
-		return errors.New("unfinished journal; reconcile manually before retry")
-	}
-	ws, e := m.C.list(ctx, "")
-	if e != nil {
-		return e
-	}
-	for _, w := range ws {
-		if str(w, "url") == str(r.Spec, "url") {
-			return errors.New("worker already registered; reconcile manually")
-		}
-	}
+
+func (m Manager) resume(ctx context.Context, r Record, body Obj) error {
 	r.Phase = "Resuming"
-	if e = m.save(r); e != nil {
+	if e := m.save(r); e != nil {
 		return e
 	}
-	id, e := m.C.submit(ctx, r.Spec)
+	id, e := m.C.submit(ctx, body)
 	if e == nil {
 		r.NewID = id
 		e = m.save(r)
@@ -303,13 +297,16 @@ func (m Manager) uncordon(ctx context.Context, key string) error {
 	if e != nil {
 		return fmt.Errorf("resume not confirmed (new ID %s); journal retained: %w", id, e)
 	}
-	live, e := m.C.get(ctx, id)
+	live, e := m.verifyResume(ctx, r)
 	if e != nil {
 		return e
 	}
 	return m.finishResume(r, live)
 }
 func (m Manager) rows(ctx context.Context) ([]Obj, error) {
+	if len(m.C.members) > 0 {
+		return m.meshRows(ctx)
+	}
 	ws, e := m.C.list(ctx, "")
 	if e != nil {
 		return nil, e
@@ -330,7 +327,7 @@ func (m Manager) rows(ctx context.Context) ([]Obj, error) {
 			}
 		}
 		if !exists {
-			w := Obj{"id": r.ID, "url": str(r.Spec, "url"), "status": r.Phase, "local_phase": r.Phase, "labels": r.Spec["labels"], "models": r.Spec["models"]}
+			w := Obj{"id": r.ID, "url": str(r.Spec, "url"), "worker_type": "regular", "status": r.Phase, "local_phase": r.Phase, "labels": r.Spec["labels"], "models": r.Spec["models"]}
 			ws = append(ws, w)
 		}
 	}

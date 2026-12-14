@@ -10,11 +10,13 @@ import (
 )
 
 type Snapshot struct {
-	Workers                []Obj
-	Loads, Models          Obj
-	Err, LoadErr, ModelErr error
-	At                     time.Time
-	Generation             int
+	LoadUpstream, ModelUpstream string
+	Upstream                    string
+	Workers                     []Obj
+	Loads, Models               Obj
+	Err, LoadErr, ModelErr      error
+	At                          time.Time
+	Generation                  int
 }
 type Result struct {
 	Err        error
@@ -49,8 +51,11 @@ func (u *UI) fetch() func() Snapshot {
 	return func() Snapshot {
 		defer cancel()
 		s := Snapshot{Generation: g, At: time.Now()}
+		m.C.upstream = &s.Upstream
 		s.Workers, s.Err = m.rows(ctx)
+		m.C.upstream = &s.LoadUpstream
 		s.Loads, s.LoadErr = m.loads(ctx)
+		m.C.upstream = &s.ModelUpstream
 		s.Models, s.ModelErr = m.models(ctx)
 		return s
 	}
@@ -62,12 +67,15 @@ func (u *UI) apply(s Snapshot) {
 	u.Refreshing = false
 	if s.Err != nil {
 		s.Workers = u.Snap.Workers
+		s.Upstream = u.Snap.Upstream
 	}
 	if s.LoadErr != nil {
 		s.Loads = u.Snap.Loads
+		s.LoadUpstream = u.Snap.LoadUpstream
 	}
 	if s.ModelErr != nil {
 		s.Models = u.Snap.Models
+		s.ModelUpstream = u.Snap.ModelUpstream
 	}
 	u.Snap = s
 	u.ensureSelection()
@@ -77,11 +85,13 @@ func (u *UI) rows() []Obj {
 	switch u.ViewName {
 	case "workers", "paused":
 		for _, w := range filtered(u.Snap.Workers, "") {
-			if u.ViewName == "paused" && str(w, "local_phase") == "" {
+			if u.ViewName == "paused" && str(w, "local_phase") == "" && w["has_journal"] != true {
 				continue
 			}
 			rows = append(rows, w)
 		}
+	case "pd":
+		rows = pdRows(u.Snap.Workers)
 	case "loads":
 		rows = loadRows(u.Snap.Loads)
 	case "models":
@@ -99,7 +109,7 @@ func (u *UI) rows() []Obj {
 		}
 		sort.Strings(keys)
 		for _, k := range keys {
-			rows = append(rows, Obj{"id": k, "url": u.Config.Contexts[k].Server})
+			rows = append(rows, Obj{"id": k, "url": u.Config.Contexts[k].display()})
 		}
 	}
 	out := []Obj{}
@@ -112,13 +122,16 @@ func (u *UI) rows() []Obj {
 	return out
 }
 func identity(w Obj) string {
+	if w["members"] != nil {
+		return str(w, "url")
+	}
 	if x := str(w, "url"); x != "" && str(w, "id") != "" {
 		return str(w, "id")
 	}
 	if x := str(w, "worker"); x != "" {
-		return x + "/" + cell(w, "dp_rank")
+		return memberPrefix(w) + x + "/" + str(w, "worker_type") + "/" + cell(w, "dp_rank")
 	}
-	return str(w, "id")
+	return memberPrefix(w) + str(w, "id")
 }
 func (u *UI) ensureSelection() {
 	rs := u.rows()
@@ -167,7 +180,7 @@ func (u *UI) navigate(s string) {
 		s = "workers"
 	case "ctx", "contexts":
 		s = "ctx"
-	case "paused", "loads", "models":
+	case "paused", "loads", "models", "pd":
 	case "q", "quit":
 		u.Quit = true
 		return
@@ -221,6 +234,8 @@ func (u *UI) start(action string, w Obj, input string) func() Result {
 		ctx, cancel := context.WithTimeout(root, timeout)
 		defer cancel()
 		var e error
+		var warning string
+		m.C.warn = func(msg string) { warning = msg }
 		switch action {
 		case "cordon":
 			e = m.cordon(ctx, id, nil)
@@ -242,6 +257,9 @@ func (u *UI) start(action string, w Obj, input string) func() Result {
 			if e == nil {
 				_, e = m.create(ctx, p)
 			}
+		}
+		if warning != "" {
+			return Result{e, g, warning}
 		}
 		return Result{e, g, action + " completed"}
 	}
@@ -345,6 +363,10 @@ func (u *UI) key(k string) func() Result {
 		if u.ViewName != "workers" && u.ViewName != "paused" {
 			return nil
 		}
+		if len(u.M.C.members) > 0 {
+			u.Notice = "Mesh inspection only. Use CLI cordon/uncordon or select a direct context."
+			return nil
+		}
 		if u.Opt.ReadOnly || u.Busy {
 			u.Notice = "Read-only or operation in progress"
 			return nil
@@ -371,6 +393,14 @@ func (u *UI) key(k string) func() Result {
 	}
 	return nil
 }
+func shortWorkerName(w Obj) string {
+	display := []rune(safeText(name(w)))
+	if len(display) > 19 && strings.Contains(string(display), "/") {
+		return "…" + string(display[len(display)-18:])
+	}
+	return truncate(string(display), 19)
+}
+
 func (u *UI) render() string {
 	var b strings.Builder
 	w := u.Width
@@ -382,8 +412,21 @@ func (u *UI) render() string {
 		h = 12
 	}
 	line := strings.Repeat("─", w-2)
-	fmt.Fprintf(&b, " SMGCTL  | Context: %s  | %s\n", safeText(u.Context), safeText(u.M.C.Base))
-	fmt.Fprintf(&b, " %s  | Refresh %s | %s\n", cell(u.Snap.Loads, "version"), u.Opt.Interval, map[bool]string{true: "READ ONLY", false: "EXPERIMENTAL"}[u.Opt.ReadOnly])
+	base := safeText(u.M.C.Base)
+	upstream := u.Snap.Upstream
+	switch u.ViewName {
+	case "loads":
+		upstream = u.Snap.LoadUpstream
+	case "models":
+		upstream = u.Snap.ModelUpstream
+	case "ctx":
+		upstream = ""
+	}
+	if upstream != "" {
+		base += " | Upstream: " + upstream
+	}
+	fmt.Fprintf(&b, " SMGCTL  | Context: %s  | %s\n", safeText(u.Context), base)
+	fmt.Fprintf(&b, " %s  | Refresh %s | %s\n", cell(u.Snap.Loads, "version"), u.Opt.Interval, map[bool]string{true: "READ ONLY", false: "EXPERIMENTAL"}[u.Opt.ReadOnly || len(u.M.C.members) > 0])
 	if u.Snap.Err != nil {
 		fmt.Fprintf(&b, " STALE: %s\n", truncate(u.Snap.Err.Error(), w-9))
 	} else if u.Snap.At.IsZero() {
@@ -391,12 +434,20 @@ func (u *UI) render() string {
 	} else {
 		fmt.Fprintf(&b, " Snapshot %s | loads: %s\n", u.Snap.At.Format("15:04:05"), map[bool]string{true: "unavailable/stale", false: "cached"}[u.Snap.LoadErr != nil])
 	}
-	b.WriteString(" " + truncate("<c> Cordon  <u> Uncordon  <e> Patch  <a> Add  <Ctrl+D> Delete  <?> Help", w-1) + "\n")
+	hint := "<c> Cordon  <u> Uncordon  <e> Patch  <a> Add  <Ctrl+D> Delete  <?> Help"
+	if len(u.M.C.members) > 0 || u.Opt.ReadOnly {
+		hint = ":workers  :paused  :pd  :loads  :models  :ctx  <?> Help"
+	}
+	b.WriteString(" " + truncate(hint, w-1) + "\n")
 	rs := u.rows()
 	fmt.Fprintf(&b, "┌%s┐\n", line)
 	fmt.Fprintf(&b, " %s(%s)[%d] filter:%s\n", u.ViewName, safeText(u.Context), len(rs), safeText(u.Filter))
 	if u.ViewName == "workers" || u.ViewName == "paused" {
-		b.WriteString("   NAME                STATUS         INFLIGHT MODEL\n")
+		if len(u.M.C.members) > 0 {
+			b.WriteString("   NAME                STATUS       WORKER TYPE    MEMBERS\n")
+		} else {
+			b.WriteString("   NAME                STATUS       WORKER TYPE    RANKS LOAD MODEL\n")
+		}
 	}
 	max := h - 11
 	if max < 1 {
@@ -417,11 +468,18 @@ func (u *UI) render() string {
 		var row string
 		switch u.ViewName {
 		case "workers", "paused":
-			row = fmt.Sprintf("%-19s %-14s %-8s %s", truncate(name(r), 19), truncate(status(r), 14), cell(r, "load"), workerModels(r))
+			row = fmt.Sprintf("%-19s %-12s %-14s ", shortWorkerName(r), truncate(status(r), 12), truncate(workerType(r), 14))
+			if r["members"] != nil {
+				row += cell(r, "membership")
+			} else {
+				row += fmt.Sprintf("%-5s %-4s %s", rankDisplay(r), cell(r, "load"), workerModels(r))
+			}
+		case "pd":
+			row = fmt.Sprintf("%-8s rank:%-3s %s%s", cell(r, "worker_type"), cell(r, "dp_rank"), memberPrefix(r), cell(r, "worker"))
 		case "loads":
-			row = fmt.Sprintf("%s rank:%s run:%s wait:%s KV:%s hit:%s", cell(r, "worker"), cell(r, "dp_rank"), cell(r, "num_running_reqs"), cell(r, "num_waiting_reqs"), ratio(r, "token_usage"), ratio(r, "cache_hit_rate"))
+			row = fmt.Sprintf("%s rank:%s run:%s wait:%s KV:%s hit:%s", memberPrefix(r)+cell(r, "worker"), cell(r, "dp_rank"), cell(r, "num_running_reqs"), cell(r, "num_waiting_reqs"), ratio(r, "token_usage"), ratio(r, "cache_hit_rate"))
 		default:
-			row = cell(r, "id") + " " + cell(r, "url")
+			row = memberPrefix(r) + cell(r, "id") + " " + cell(r, "url")
 		}
 		b.WriteString(prefix + truncate(row, w-2) + "\n")
 	}
@@ -431,7 +489,7 @@ func (u *UI) render() string {
 		v, _ := json.MarshalIndent(u.chosen(), "", "  ")
 		return "DETAIL (Esc to return)\n" + string(v)
 	case "help":
-		return "SMGCTL HELP\n:workers :paused :loads :models :ctx :q\n/ filter | j/k or arrows | Enter detail/context\nd/y describe JSON | a add | e patch | c cordon | u uncordon\nCtrl+D delete | R reconcile | r refresh | Esc return\nAll mutations require confirmation.\n"
+		return "SMGCTL HELP\n:workers :paused :pd :loads :models :ctx :q\n/ filter | j/k or arrows | Enter detail/context\nd/y describe JSON | a add | e patch | c cordon | u uncordon\nCtrl+D delete | R reconcile | r refresh | Esc return\nAll mutations require confirmation.\n"
 	case "confirm":
 		target := str(u.Target, "url")
 		if u.Action == "create" || u.Action == "patch" {

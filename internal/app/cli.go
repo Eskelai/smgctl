@@ -18,6 +18,8 @@ import (
 )
 
 type Options struct {
+	Members                                                            []string
+	AuthScope, APIKeyEnv                                               string
 	Username, PasswordEnv, Theme                                       string
 	Context, Server, State, Output, File, Spec, Selector, TokenEnv, CA string
 	Timeout, Interval                                                  time.Duration
@@ -89,15 +91,25 @@ func status(w Obj) string {
 }
 func printRows(w io.Writer, ws []Obj, wide bool) {
 	t := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
-	fmt.Fprint(t, "NAME\tSTATUS\tMODEL\tINFLIGHT")
+	mesh := len(ws) > 0 && ws[0]["members"] != nil
+	if mesh {
+		fmt.Fprint(t, "NAME\tSTATUS\tWORKER TYPE\tMEMBERS")
+	} else {
+		fmt.Fprint(t, "NAME\tSTATUS\tWORKER TYPE\tRANKS\tMODEL\tINFLIGHT")
+	}
 	if wide {
 		fmt.Fprint(t, "\tURL\tID")
 	}
 	fmt.Fprintln(t)
 	for _, v := range ws {
-		fmt.Fprintf(t, "%s\t%s\t%s\t%s", safeText(name(v)), safeText(status(v)), workerModels(v), cell(v, "load"))
+		fmt.Fprintf(t, "%s\t%s\t%s", safeText(name(v)), safeText(status(v)), safeText(workerType(v)))
+		if mesh {
+			fmt.Fprintf(t, "\t%s", cell(v, "membership"))
+		} else {
+			fmt.Fprintf(t, "\t%s\t%s\t%s", rankDisplay(v), workerModels(v), cell(v, "load"))
+		}
 		if wide {
-			fmt.Fprintf(t, "\t%s\t%s", cell(v, "url"), cell(v, "id"))
+			fmt.Fprintf(t, "\t%s\t%s", cell(v, "url"), workerIDs(v))
 		}
 		fmt.Fprintln(t)
 	}
@@ -140,7 +152,7 @@ func printLoads(w io.Writer, o Obj) {
 	fmt.Fprintf(w, "Gateway snapshot: %s (%s; cached engine reports)\n", cell(o, "timestamp"), cell(o, "version"))
 	fmt.Fprintln(t, "WORKER\tRANK\tRUN\tWAIT\tKV\tHIT\tTOK/S")
 	for _, v := range loadRows(o) {
-		fmt.Fprintf(t, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", cell(v, "worker"), cell(v, "dp_rank"), cell(v, "num_running_reqs"), cell(v, "num_waiting_reqs"), ratio(v, "token_usage"), ratio(v, "cache_hit_rate"), cell(v, "gen_throughput"))
+		fmt.Fprintf(t, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", memberPrefix(v)+cell(v, "worker"), cell(v, "dp_rank"), cell(v, "num_running_reqs"), cell(v, "num_waiting_reqs"), ratio(v, "token_usage"), ratio(v, "cache_hit_rate"), cell(v, "gen_throughput"))
 	}
 	t.Flush()
 }
@@ -171,23 +183,37 @@ func configCommand(o Options, a []string) error {
 			if k == c.Current {
 				p = "*"
 			}
-			fmt.Printf("%s %-20s %s\n", p, safeText(k), safeText(c.Contexts[k].Server))
+			fmt.Printf("%s %-20s %s\n", p, safeText(k), safeText(c.Contexts[k].display()))
 		}
 		return nil
 	case "set-context":
-		if len(a) != 3 || o.Server == "" {
-			return errors.New("config set-context NAME --server URL")
+		if len(a) != 3 || a[2] == "" {
+			return errors.New("context name required")
 		}
-		s, e := normalizeServer(o.Server)
-		if e != nil {
-			return e
-		}
-		gateway := Gateway{Server: s, TokenEnv: o.TokenEnv, CA: o.CA, Username: o.Username, PasswordEnv: o.PasswordEnv}
-		if err := gateway.validateAuth(); err != nil {
-			return err
+		gateway := Gateway{Members: o.Members}
+		if len(o.Members) > 0 {
+			if o.Server != "" || o.TokenEnv != "" || o.PasswordEnv != "" || o.Username != "" || o.CA != "" || o.AuthScope == "all" {
+				return errors.New("configure servers and credentials on individual mesh members")
+			}
+		} else {
+			server, err := normalizeServer(o.Server)
+			if err != nil {
+				return err
+			}
+			gateway = Gateway{Server: server, TokenEnv: o.TokenEnv, CA: o.CA, Username: o.Username, PasswordEnv: o.PasswordEnv, AuthScope: o.AuthScope}
+			if err := gateway.validateAuth(); err != nil {
+				return err
+			}
 		}
 		return mutateConfig(func(c *Config) error {
 			c.Contexts[a[2]] = gateway
+			for key, g := range c.Contexts {
+				if len(g.Members) > 0 {
+					if err := c.validateMesh(key); err != nil {
+						return err
+					}
+				}
+			}
 			if c.Current == "" {
 				c.Current = a[2]
 			}
@@ -330,6 +356,13 @@ func runCommand(root context.Context, o Options, a []string) error {
 	if o.ReadOnly && a[0] != "get" && a[0] != "describe" {
 		return errors.New("read-only mode")
 	}
+	if len(m.C.members) > 0 {
+		switch a[0] {
+		case "get", "describe", "cordon", "uncordon":
+		default:
+			return errors.New("select an individual member for this operation")
+		}
+	}
 	ctx, cancel := context.WithTimeout(root, o.Timeout)
 	defer cancel()
 	switch a[0] {
@@ -340,6 +373,8 @@ func runCommand(root context.Context, o Options, a []string) error {
 		for {
 			fetch, stop := context.WithTimeout(root, o.Timeout)
 			var err error
+			var upstream string
+			m.C.upstream = &upstream
 			switch {
 			case workerResource(a[1]):
 				var ws []Obj
@@ -376,6 +411,9 @@ func runCommand(root context.Context, o Options, a []string) error {
 				err = errors.New("unknown resource")
 			}
 			stop()
+			if upstream != "" {
+				fmt.Fprintln(os.Stderr, "Upstream:", upstream)
+			}
 			if err != nil {
 				return err
 			}
@@ -392,7 +430,12 @@ func runCommand(root context.Context, o Options, a []string) error {
 		if len(a) != 3 || !workerResource(a[1]) {
 			return errors.New("describe worker NAME")
 		}
+		var upstream string
+		m.C.upstream = &upstream
 		ws, e := m.rows(ctx)
+		if upstream != "" {
+			fmt.Fprintln(os.Stderr, "Upstream:", upstream)
+		}
 		if e != nil {
 			return e
 		}
@@ -465,9 +508,9 @@ func runCommand(root context.Context, o Options, a []string) error {
 					return e
 				}
 			}
-			e = m.cordon(ctx, a[1], p)
+			e = m.maintenance(ctx, "cordon", a[1], p, o.APIKeyEnv)
 		} else {
-			e = m.uncordon(ctx, a[1])
+			e = m.maintenance(ctx, "uncordon", a[1], nil, "")
 		}
 		if e == nil {
 			fmt.Printf("worker/%s %s completed\n", a[1], a[0])

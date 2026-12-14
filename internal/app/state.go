@@ -63,6 +63,9 @@ func (m Manager) saveInventory(spec, live Obj) error {
 	return statefile.WriteJSON(m.invPath(str(spec, "url")), Inventory{spec, str(live, "id"), visibleFingerprint(live)})
 }
 func validateSpec(spec Obj) error {
+	if isPD(spec) {
+		return pdError
+	}
 	u, e := url.Parse(str(spec, "url"))
 	if e != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Scheme != "http" && u.Scheme != "https" && u.Scheme != "grpc" && u.Scheme != "grpcs") {
 		return errors.New("unsupported or credential-bearing worker URL")
@@ -96,6 +99,9 @@ func hasSecret(v any) bool {
 	return false
 }
 func unsupported(w Obj) bool {
+	if isPD(w) || rankCount(w) > 1 {
+		return true
+	}
 	if t := str(w, "worker_type"); t != "" && t != "regular" {
 		return true
 	}
@@ -160,7 +166,7 @@ func (m Manager) journalFor(key string) (Record, error) {
 	}
 	var found []Record
 	for _, r := range rs {
-		if key == r.ID || key == r.NewID || key == name(r.Spec) || key == str(r.Spec, "url") {
+		if key == r.ID || key == r.NewID || matchesWorker(r.Spec, key) {
 			found = append(found, r)
 		}
 	}
@@ -246,6 +252,9 @@ func (m Manager) reconcile(ctx context.Context, key string, confirmAbsent, confi
 		job, _ := live["job_status"].(map[string]any)
 		if str(live, "status") != "ready" || (job != nil && (str(job, "status") != "failed" || !confirmPresent)) {
 			return errors.New("worker not ready or job present; inspect gateway")
+		}
+		if isPD(live) {
+			return pdError
 		}
 		if e = checkSpecMatches(r.Spec, live); e != nil {
 			return e

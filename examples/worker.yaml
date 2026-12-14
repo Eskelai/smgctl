@@ -1,0 +1,9 @@
+url: http://worker-01:8000
+worker_type: regular
+runtime_type: sglang
+connection_mode: http
+models:
+  - id: mock-model
+priority: 50
+health:
+  drain_settle_secs: 3

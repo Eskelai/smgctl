@@ -1,0 +1,48 @@
+name: release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        arch: [amd64, arm64]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: {go-version: '1.23.x', cache-dependency-path: go.sum}
+      - run: make test
+      - name: Package target binary
+        env:
+          GOOS: linux
+          GOARCH: ${{ matrix.arch }}
+          CGO_ENABLED: '0'
+        run: |
+          mkdir -p dist payload
+          go build -mod=readonly -trimpath -ldflags "-X github.com/Eskelai/smgctl/internal/app.version=${GITHUB_REF_NAME}" -o payload/smgctl ./cmd/smgctl
+          cp LICENSE payload/
+          tar -czf "dist/smgctl-${GOOS}-${GOARCH}.tar.gz" -C payload smgctl LICENSE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: smgctl-linux-${{ matrix.arch }}
+          path: dist/*.tar.gz
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish binaries and checksums
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum ./*.tar.gz > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" ./*.tar.gz SHA256SUMS --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes

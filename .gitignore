@@ -1,0 +1,6 @@
+/smgctl
+/smgctl-framework
+/.cache/
+/bin/
+__pycache__/
+*.pyc

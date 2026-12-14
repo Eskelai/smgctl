@@ -1,0 +1,22 @@
+services:
+  mock-a:
+    image: python:3.12-slim
+    command: [python, /mock_engine.py, --name, worker-a]
+    volumes: [./mock_engine.py:/mock_engine.py:ro]
+    ports: ["127.0.0.1:38001:8000"]
+  mock-b:
+    image: python:3.12-slim
+    command: [python, /mock_engine.py, --name, worker-b]
+    volumes: [./mock_engine.py:/mock_engine.py:ro]
+    ports: ["127.0.0.1:38002:8000"]
+  smg:
+    image: ghcr.io/smg-project/smg:1.15.0
+    command: [--worker-urls, http://mock-a:8000, --policy, round_robin, --api-key, test, --health-check-interval-secs, "1", --health-success-threshold, "1", --disable-worker-overload-protection]
+    ports: ["127.0.0.1:33000:30000"]
+    depends_on: [mock-a, mock-b]
+  smg-discovery:
+    image: ghcr.io/smg-project/smg:1.15.0
+    command: [--discovery-provider, file, --discovery-file, /fixtures/workers.json, --discovery-check-interval-secs, "1", --api-key, test, --health-check-interval-secs, "1", --health-success-threshold, "1"]
+    volumes: [./workers.json:/fixtures/workers.json:ro]
+    ports: ["127.0.0.1:33001:30000"]
+    depends_on: [mock-a]

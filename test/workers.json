@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "workers": [
+    {"id": "worker-a", "url": "http://mock-a:8000", "worker_type": "regular"}
+  ]
+}

@@ -214,6 +214,12 @@ smgctl delete worker worker-01 --yes
 smgctl cache flush --all --yes
 ```
 
+## Roadmap
+
+The [v0.5.0 milestone](https://github.com/Eskelai/smgctl/milestone/1) focuses on the terminal dashboard, from small SSH sessions to wide fleet views.
+
+[Roadmap through v1.0](ROADMAP.md) · [Milestones](https://github.com/Eskelai/smgctl/milestones) · [Feature requests](https://github.com/Eskelai/smgctl/issues?q=is%3Aissue%20is%3Aopen%20label%3Aenhancement)
+
 ## Development
 
 - `make test` runs Go race tests, vet, CLI smoke tests and a terminal session against a simulated gateway. Install a C compiler and Python 3.

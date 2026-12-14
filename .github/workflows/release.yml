@@ -35,6 +35,9 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           path: dist
@@ -45,4 +48,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           sha256sum ./*.tar.gz > SHA256SUMS
-          gh release create "$GITHUB_REF_NAME" ./*.tar.gz SHA256SUMS --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes
+          awk -v tag="$GITHUB_REF_NAME" '
+            /^## / {
+              if (found) exit
+              found = index($0, "## [" tag "]") == 1
+              next
+            }
+            found { print }
+          ' ../CHANGELOG.md > notes.md
+          notes=(--generate-notes)
+          if [[ -s notes.md ]]; then
+            notes=(--notes-file notes.md)
+          fi
+          gh release create "$GITHUB_REF_NAME" ./*.tar.gz SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --title "smgctl $GITHUB_REF_NAME" "${notes[@]}"

@@ -24,9 +24,23 @@ git pull --ff-only
 git switch -c feat/worker-inspector
 ```
 
-Keep each PR focused on one change. Describe what changed, link the relevant issue, and list the checks you ran. For visual changes, embed a screenshot, render, or GIF in the PR description. Capture it with simulated or test data and include the terminal size when it affects the layout.
+Keep each PR focused on one change. Describe what changed, link the relevant issue, and list the checks you ran. For visual changes, include [visual evidence](#visual-evidence).
 
 Use a Conventional Commit title for the PR, such as `feat(tui): add worker inspector` or `fix(mesh): preserve member status on refresh`. Contributors can make as many commits as they need on their branch.
+
+## Visual evidence
+
+For visual changes, embed a screenshot, render, or GIF in the PR description. Capture the running app with simulated or test data. Include the terminal size when it affects the layout, and show both views if a before-and-after comparison helps explain the change.
+
+For example, open an **80×24** terminal and start the demo.
+
+```sh
+make demo
+```
+
+Press `2` to open **Loads**. Capture the terminal with your screenshot tool and drag the image into the PR description under **Visual evidence**. Add a caption such as “Loads view at 80×24, simulated gateway.” Open the exported image at full size and check that the tabs, selected row, and bottom of the view are legible.
+
+For scripted terminal captures, preserve the terminal grid and draw every glyph in a row on the same baseline. Draw cell backgrounds before text so they cannot clip neighboring glyphs.
 
 ## Squash and merge
 

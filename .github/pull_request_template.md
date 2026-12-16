@@ -8,4 +8,6 @@
 
 ## Visual evidence
 
-<!-- For visual changes, embed a screenshot, render, or GIF from a demo or test environment. Include the terminal size when it affects the layout, and show before and after if useful. For other changes, write "Not applicable." -->
+<!-- For visual changes, follow the capture example at https://github.com/Eskelai/smgctl/blob/master/CONTRIBUTING.md#visual-evidence
+     Embed a screenshot, render, or GIF and include the terminal size when it affects the layout.
+     For other changes, write "Not applicable." -->

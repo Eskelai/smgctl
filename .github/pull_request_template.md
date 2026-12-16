@@ -9,5 +9,5 @@
 ## Visual evidence
 
 <!-- For visual changes, follow the capture example at https://github.com/Eskelai/smgctl/blob/master/CONTRIBUTING.md#visual-evidence
-     Embed a screenshot, render, or GIF and include the terminal size when it affects the layout.
+     Attach a screenshot, render, or GIF directly to this description. Keep the capture outside the repository. Include the terminal size when it affects the layout.
      For other changes, write "Not applicable." -->

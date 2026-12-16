@@ -1,5 +1,9 @@
 # smgctl
 
+[![Latest release](https://img.shields.io/github/v/release/Eskelai/smgctl)](https://github.com/Eskelai/smgctl/releases/latest)
+[![Linux tests](https://img.shields.io/github/actions/workflow/status/Eskelai/smgctl/ci.yml?branch=master&label=Linux%20tests)](https://github.com/Eskelai/smgctl/actions/workflows/ci.yml?query=branch%3Amaster)
+[![MIT license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
 Inspect and maintain [Shepherd Model Gateway](https://lightseek.org/smg/v1.15.0/reference/api/admin) workers from your terminal. Use the dashboard for live worker, load, and model views, or use the CLI to script registration and maintenance.
 
 **Experimental. Linux amd64 and arm64. Tested with SMG 1.15.0.**

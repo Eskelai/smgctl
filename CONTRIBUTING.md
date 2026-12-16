@@ -24,9 +24,37 @@ git pull --ff-only
 git switch -c feat/worker-inspector
 ```
 
-Keep each PR focused on one change. Describe what changed, link the relevant issue, and list the checks you ran. For visual changes, embed a screenshot, render, or GIF in the PR description. Capture it with simulated or test data and include the terminal size when it affects the layout.
+Keep each PR focused on one change. Describe what changed, link the relevant issue, and list the checks you ran. For visual changes, include [visual evidence](#visual-evidence).
 
 Use a Conventional Commit title for the PR, such as `feat(tui): add worker inspector` or `fix(mesh): preserve member status on refresh`. Contributors can make as many commits as they need on their branch.
+
+## Visual evidence
+
+For visual changes, attach a screenshot, render, or GIF directly to the GitHub PR description. Save the capture outside the checkout, such as under `/tmp`. Commit images only when they are part of the project documentation. Capture the running app with simulated or test data. Include the terminal size when it affects the layout, and show both views if a before-and-after comparison helps explain the change.
+
+For example, open an **80×24** terminal and start the demo.
+
+```sh
+make demo
+```
+
+Press `2` to open **Loads**. Capture the terminal with your screenshot tool and drag the image into the PR description under **Visual evidence**. Add a caption such as “Loads view at 80×24, simulated gateway.” Open the exported image at full size and check that the tabs, selected row, and bottom of the view are legible.
+
+### Script a capture
+
+On Linux, build smgctl and install Pillow and pyte in a Python virtual environment. The script uses DejaVu Sans Mono by default. Supply `--font` and `--bold-font` if those fonts are installed elsewhere.
+
+```sh
+make build
+python3 -m venv "$HOME/.venvs/smgctl-capture"
+. "$HOME/.venvs/smgctl-capture/bin/activate"
+python -m pip install Pillow pyte
+python test/capture_demo.py /tmp/smgctl-loads.png --size 80 24 --step 2 'loads(override)'
+python test/capture_demo.py /tmp/smgctl-views.gif --size 80 24 \
+  --step 2 'loads(override)' --step 3 'models(override)'
+```
+
+Each `--step` sends literal keystrokes to the running demo and waits for text to appear before taking a frame. A PNG contains the final screen. A GIF starts with Workers and includes one frame per step. Inspect the exported image at full size, then upload the file directly to the PR description. The script uses a shared text baseline for each row and draws backgrounds before text.
 
 ## Squash and merge
 

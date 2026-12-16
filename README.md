@@ -224,6 +224,8 @@ The [v0.5.0 milestone](https://github.com/Eskelai/smgctl/milestone/1) focuses on
 
 ## Development
 
+See the [contribution guide](CONTRIBUTING.md) for local setup, branch and PR conventions, and the release process.
+
 - `make test` runs Go race tests, vet, CLI smoke tests and a terminal session against a simulated gateway. Install a C compiler and Python 3.
 - `make real-test` uses Bash and Docker Compose to run SMG 1.15.0, two CPU mock engines and a file-discovery gateway.
 

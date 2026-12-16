@@ -30,7 +30,7 @@ func fitCell(value string, width int) string {
 func identityColumns(nameWidth int) []workerColumn {
 	return []workerColumn{
 		{"NAME", nameWidth, func(w Obj) string { return workerNameCell(w, nameWidth) }},
-		{"STATUS", 12, status},
+		{"STATUS", 12, dashboardStatus},
 	}
 }
 

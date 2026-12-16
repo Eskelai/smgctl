@@ -44,7 +44,7 @@ func newRoot() *cobra.Command {
 	f.StringVar(&o.Server, "server", "", "Override gateway URL")
 	f.StringVar(&o.State, "state-dir", "", "Override local state directory")
 	f.DurationVar(&o.Timeout, "timeout", 2*time.Minute, "Operation deadline")
-	f.StringVar(&o.Theme, "theme", os.Getenv("SMGCTL_THEME"), "TUI theme (gruvbox, classic)")
+	f.StringVar(&o.Theme, "theme", os.Getenv("SMGCTL_THEME"), "TUI theme (gruvbox, classic, mono)")
 	f.BoolVar(&o.ReadOnly, "read-only", false, "Disable mutations")
 	call := func(cmd *cobra.Command, args []string) error {
 		if err := o.validate(); err != nil {

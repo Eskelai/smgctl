@@ -179,6 +179,14 @@ func (t *teaUI) View() string {
 		case strings.HasPrefix(line, "  NAME") || strings.Contains(line, "] filter:"):
 			style = theme.header
 		}
+		if t.u.Mode != "detail" && t.u.Mode != "help" && line == t.u.tabs(t.u.Width) {
+			start := strings.IndexByte(line, '[')
+			end := strings.IndexByte(line, ']')
+			if start >= 0 && end > start {
+				lines[i] = theme.header.Render(line[:start]) + theme.selected.Render(line[start:end+1]) + theme.header.Render(line[end+1:])
+				continue
+			}
+		}
 		lines[i] = style.Render(line)
 	}
 	return theme.body.Width(t.u.Width).Height(t.u.Height).Render(strings.Join(lines, "\n"))

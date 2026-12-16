@@ -413,6 +413,13 @@ func (u *UI) render() string {
 	}
 	fmt.Fprintln(&b, fitCell(fmt.Sprintf(" SMGCTL  | Context: %s  | %s", fitCell(u.Context, max(1, w-22)), base), w))
 	fmt.Fprintln(&b, fitCell(fmt.Sprintf(" %s  | Refresh %s | %s", cell(u.Snap.Loads, "version"), u.Opt.Interval, map[bool]string{true: "READ ONLY", false: "EXPERIMENTAL"}[u.Opt.ReadOnly || len(u.M.C.members) > 0]), w))
+	if u.ViewName == "workers" {
+		health, pressure, note := fleetSummary(u.Snap)
+		fmt.Fprintln(&b, fitCell(" "+health+" | "+pressure, w))
+		if note != "" {
+			fmt.Fprintln(&b, fitCell(" "+note, w))
+		}
+	}
 	if u.Snap.Err != nil {
 		fmt.Fprintf(&b, " STALE: %s\n", truncate(u.Snap.Err.Error(), w-9))
 	} else if u.Snap.At.IsZero() {

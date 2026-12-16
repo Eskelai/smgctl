@@ -111,7 +111,7 @@ A worker at `http://proxy/w1` appears as `proxy/w1` unless it has a name label. 
 
 ## Themes
 
-The dashboard defaults to **Gruvbox Dark**. Choose the original palette with `smgctl tui --theme classic` or set `export SMGCTL_THEME=classic` in your shell profile. The flag takes precedence over the environment.
+The dashboard defaults to **Gruvbox Dark**. Choose the original palette with `smgctl tui --theme classic` or set `export SMGCTL_THEME=classic` in your shell profile. The flag takes precedence over the environment. Use `smgctl tui --theme mono` for a color-free dashboard. The `>` marker identifies the selected row in every theme, and worker status and warnings are visible as text.
 
 ```sh
 smgctl --theme gruvbox tui

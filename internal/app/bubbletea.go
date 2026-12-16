@@ -9,7 +9,6 @@ import (
 
 	"github.com/charmbracelet/bubbles/textarea"
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -116,33 +115,6 @@ func (t *teaUI) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return t, nil
 }
 
-type tuiTheme struct {
-	body, title, selected, warning, failure, header, border lipgloss.Style
-}
-
-func themeFor(name string) (tuiTheme, error) {
-	var theme tuiTheme
-	switch name {
-	case "", "gruvbox":
-		base := lipgloss.NewStyle().Background(lipgloss.Color("#282828"))
-		theme.body = base.Foreground(lipgloss.Color("#ebdbb2"))
-		theme.title = base.Bold(true).Foreground(lipgloss.Color("#fabd2f"))
-		theme.selected = base.Bold(true).Foreground(lipgloss.Color("#b8bb26")).Background(lipgloss.Color("#504945"))
-		theme.warning = base.Bold(true).Foreground(lipgloss.Color("#fe8019"))
-		theme.failure = base.Foreground(lipgloss.Color("#fb4934"))
-		theme.header = base.Foreground(lipgloss.Color("#8ec07c"))
-		theme.border = base.Foreground(lipgloss.Color("#a89984"))
-	case "classic":
-		theme.title = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("79"))
-		theme.selected = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("81"))
-		theme.warning = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("221"))
-		theme.failure = lipgloss.NewStyle().Foreground(lipgloss.Color("203"))
-	default:
-		return theme, fmt.Errorf("unknown theme %q (choose gruvbox or classic)", name)
-	}
-	return theme, nil
-}
-
 func (t *teaUI) View() string {
 	theme := t.theme
 	if t.editing() {
@@ -152,7 +124,7 @@ func (t *teaUI) View() string {
 		}
 		view := theme.title.Render(label) + "\n" + t.editor.View() + "\nJSON or YAML · Ctrl+S review · Esc cancel"
 		if t.formErr != "" {
-			view += "\n" + theme.failure.Render(safeText(t.formErr))
+			view += "\n" + theme.failure.Render("Error: "+safeText(t.formErr))
 		}
 		return view
 	}
@@ -162,17 +134,32 @@ func (t *teaUI) View() string {
 		content = ansi.Hardwrap(content, max(1, t.u.Width), true)
 	}
 	lines := strings.Split(content, "\n")
+	workerRows := false
+	columns := dashboardColumns(t.u.Width)
+	if len(t.u.M.C.members) > 0 {
+		columns = meshColumns(t.u.Width)
+	}
 	for i, line := range lines {
 		line = fitCell(line, t.u.Width)
+		if strings.HasPrefix(line, "└") {
+			workerRows = false
+		}
+		if workerRows {
+			lines[i] = theme.renderWorkerRow(line, columns)
+			continue
+		}
+		if t.u.Mode != "detail" && t.u.Mode != "help" && strings.HasPrefix(line, "  NAME") {
+			workerRows = true
+		}
 		style := theme.body
 		switch {
 		case i == 0:
 			style = theme.title
 		case strings.HasPrefix(line, "> "):
 			style = theme.selected
-		case strings.HasPrefix(line, " Confirm "):
+		case strings.HasPrefix(line, " Confirm ") || strings.HasPrefix(line, " WARNING:") || strings.HasPrefix(line, " STALE:"):
 			style = theme.warning
-		case strings.HasPrefix(line, " STALE:") || strings.HasPrefix(line, " Error:"):
+		case strings.HasPrefix(line, " Error:"):
 			style = theme.failure
 		case strings.HasPrefix(line, "┌") || strings.HasPrefix(line, "└"):
 			style = theme.border
@@ -197,14 +184,7 @@ func launchTUI(root context.Context, c Config, m Manager, n string, o Options) e
 		return err
 	}
 	editor := textarea.New()
-	if o.Theme != "classic" {
-		editor.FocusedStyle.Base = theme.body
-		editor.FocusedStyle.Text = theme.body
-		editor.FocusedStyle.CursorLine = theme.selected
-		editor.FocusedStyle.LineNumber = theme.border
-		editor.FocusedStyle.CursorLineNumber = theme.title
-		editor.FocusedStyle.Prompt = theme.header
-	}
+	theme.configureEditor(&editor)
 	editor.CharLimit = 64 * 1024
 	editor.SetHeight(8)
 	editor.SetWidth(96)

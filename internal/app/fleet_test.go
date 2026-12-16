@@ -28,7 +28,7 @@ func TestFleetRolesAndPaths(t *testing.T) {
 		t.Fatal(u.render())
 	}
 	w, err := resolve(workers, "prefill")
-	if err != nil || !strings.HasSuffix(shortWorkerName(w), "/prefill") {
+	if err != nil || !strings.HasSuffix(workerNameCell(w, 19), "/prefill") {
 		t.Fatal(w, err)
 	}
 	if _, err := resolve(append(workers, Obj{"url": "http://other/prefill"}), "prefill"); err == nil {

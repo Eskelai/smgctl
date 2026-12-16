@@ -10,6 +10,7 @@ import (
 	"github.com/charmbracelet/bubbles/textarea"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 )
 
 type teaUI struct {
@@ -37,7 +38,8 @@ func (t *teaUI) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		t.u.Width = v.Width
 		t.u.Height = v.Height
-		t.editor.SetWidth(max(10, v.Width-4))
+		t.editor.SetWidth(max(1, v.Width-4))
+		t.editor.SetHeight(max(1, min(8, v.Height-4)))
 	case tea.KeyMsg:
 		k := v.String()
 		if t.editing() {
@@ -154,8 +156,14 @@ func (t *teaUI) View() string {
 		}
 		return view
 	}
-	lines := strings.Split(strings.TrimSuffix(t.u.render(), "\n"), "\n")
+	content := strings.TrimSuffix(t.u.render(), "\n")
+	switch t.u.Mode {
+	case "detail", "help", "confirm":
+		content = ansi.Hardwrap(content, max(1, t.u.Width), true)
+	}
+	lines := strings.Split(content, "\n")
 	for i, line := range lines {
+		line = fitCell(line, t.u.Width)
 		style := theme.body
 		switch {
 		case i == 0:
@@ -168,7 +176,7 @@ func (t *teaUI) View() string {
 			style = theme.failure
 		case strings.HasPrefix(line, "┌") || strings.HasPrefix(line, "└"):
 			style = theme.border
-		case strings.HasPrefix(line, "   NAME") || strings.Contains(line, "] filter:"):
+		case strings.HasPrefix(line, "  NAME") || strings.Contains(line, "] filter:"):
 			style = theme.header
 		}
 		lines[i] = style.Render(line)

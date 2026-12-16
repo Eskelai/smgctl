@@ -393,25 +393,11 @@ func (u *UI) key(k string) func() Result {
 	}
 	return nil
 }
-func shortWorkerName(w Obj) string {
-	display := []rune(safeText(name(w)))
-	if len(display) > 19 && strings.Contains(string(display), "/") {
-		return "…" + string(display[len(display)-18:])
-	}
-	return truncate(string(display), 19)
-}
-
 func (u *UI) render() string {
 	var b strings.Builder
-	w := u.Width
-	if w < 40 {
-		w = 40
-	}
-	h := u.Height
-	if h < 12 {
-		h = 12
-	}
-	line := strings.Repeat("─", w-2)
+	w := max(1, u.Width)
+	h := max(1, u.Height)
+	line := strings.Repeat("─", max(0, w-2))
 	base := safeText(u.M.C.Base)
 	upstream := u.Snap.Upstream
 	switch u.ViewName {
@@ -425,8 +411,8 @@ func (u *UI) render() string {
 	if upstream != "" {
 		base += " | Upstream: " + upstream
 	}
-	fmt.Fprintf(&b, " SMGCTL  | Context: %s  | %s\n", safeText(u.Context), base)
-	fmt.Fprintf(&b, " %s  | Refresh %s | %s\n", cell(u.Snap.Loads, "version"), u.Opt.Interval, map[bool]string{true: "READ ONLY", false: "EXPERIMENTAL"}[u.Opt.ReadOnly || len(u.M.C.members) > 0])
+	fmt.Fprintln(&b, fitCell(fmt.Sprintf(" SMGCTL  | Context: %s  | %s", fitCell(u.Context, max(1, w-22)), base), w))
+	fmt.Fprintln(&b, fitCell(fmt.Sprintf(" %s  | Refresh %s | %s", cell(u.Snap.Loads, "version"), u.Opt.Interval, map[bool]string{true: "READ ONLY", false: "EXPERIMENTAL"}[u.Opt.ReadOnly || len(u.M.C.members) > 0]), w))
 	if u.Snap.Err != nil {
 		fmt.Fprintf(&b, " STALE: %s\n", truncate(u.Snap.Err.Error(), w-9))
 	} else if u.Snap.At.IsZero() {
@@ -438,28 +424,26 @@ func (u *UI) render() string {
 	if len(u.M.C.members) > 0 || u.Opt.ReadOnly {
 		hint = ":workers  :paused  :pd  :loads  :models  :ctx  <?> Help"
 	}
-	b.WriteString(" " + truncate(hint, w-1) + "\n")
+	b.WriteString(" " + fitCell(hint, w-1) + "\n")
 	rs := u.rows()
 	fmt.Fprintf(&b, "┌%s┐\n", line)
 	fmt.Fprintf(&b, " %s(%s)[%d] filter:%s\n", u.ViewName, safeText(u.Context), len(rs), safeText(u.Filter))
+	columns := dashboardColumns(w)
 	if u.ViewName == "workers" || u.ViewName == "paused" {
 		if len(u.M.C.members) > 0 {
-			b.WriteString("   NAME                STATUS       WORKER TYPE    MEMBERS\n")
-		} else {
-			b.WriteString("   NAME                STATUS       WORKER TYPE    RANKS LOAD MODEL\n")
+			columns = meshColumns(w)
 		}
+		fmt.Fprintln(&b, "  "+workerLine(columns, nil))
 	}
-	max := h - 11
-	if max < 1 {
-		max = 1
-	}
+	// Reserve the bottom border and prompt or status footer.
+	visible := max(1, h-strings.Count(b.String(), "\n")-2)
 	start := 0
 	for i, r := range rs {
-		if identity(r) == u.Selected && i >= max {
-			start = i - max + 1
+		if identity(r) == u.Selected && i >= visible {
+			start = i - visible + 1
 		}
 	}
-	for i := start; i < len(rs) && i < start+max; i++ {
+	for i := start; i < len(rs) && i < start+visible; i++ {
 		r := rs[i]
 		prefix := "  "
 		if identity(r) == u.Selected {
@@ -468,12 +452,7 @@ func (u *UI) render() string {
 		var row string
 		switch u.ViewName {
 		case "workers", "paused":
-			row = fmt.Sprintf("%-19s %-12s %-14s ", shortWorkerName(r), truncate(status(r), 12), truncate(workerType(r), 14))
-			if r["members"] != nil {
-				row += cell(r, "membership")
-			} else {
-				row += fmt.Sprintf("%-5s %-4s %s", rankDisplay(r), cell(r, "load"), workerModels(r))
-			}
+			row = workerLine(columns, r)
 		case "pd":
 			row = fmt.Sprintf("%-8s rank:%-3s %s%s", cell(r, "worker_type"), cell(r, "dp_rank"), memberPrefix(r), cell(r, "worker"))
 		case "loads":
@@ -481,7 +460,7 @@ func (u *UI) render() string {
 		default:
 			row = memberPrefix(r) + cell(r, "id") + " " + cell(r, "url")
 		}
-		b.WriteString(prefix + truncate(row, w-2) + "\n")
+		b.WriteString(prefix + fitCell(row, w-2) + "\n")
 	}
 	b.WriteString("└" + line + "┘\n")
 	switch u.Mode {
@@ -506,9 +485,9 @@ func (u *UI) render() string {
 		}
 		fmt.Fprintf(&b, " Confirm %s %s? [y/N]\n", u.Action, safeText(target))
 	case "command", "filter", "patch", "create":
-		fmt.Fprintf(&b, " %s > %s\n", u.Mode, truncate(u.Input, w-12))
+		fmt.Fprintf(&b, " %s > %s\n", u.Mode, fitCell(u.Input, w-12))
 	default:
-		fmt.Fprintf(&b, " %s\n", truncate(u.Notice, w-1))
+		fmt.Fprintf(&b, " %s\n", fitCell(u.Notice, w-1))
 	}
 	return b.String()
 }

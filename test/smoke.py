@@ -152,8 +152,8 @@ def main():
         cli('--read-only','cordon',addrB,ok=False);cli('delete','worker',addrB,ok=False)
         print('PASS read-only and destructive confirmation',flush=True)
         if not a.skip_tui:
-            import pty, select, fcntl, termios, struct
-            master,slave=pty.openpty();fcntl.ioctl(slave,termios.TIOCSWINSZ,struct.pack('HHHH',25,100,0,0));original=termios.tcgetattr(slave);proc=subprocess.Popen([binary,'--state-dir',state,'--interval','250ms','tui'],stdin=slave,stdout=slave,stderr=slave,env=env);buf=b''
+            import pty, select, fcntl, signal, termios, struct
+            master,slave=pty.openpty();fcntl.ioctl(slave,termios.TIOCSWINSZ,struct.pack('HHHH',24,80,0,0));original=termios.tcgetattr(slave);proc=subprocess.Popen([binary,'--state-dir',state,'--interval','250ms','tui'],stdin=slave,stdout=slave,stderr=slave,env=env);buf=b''
             def wait_for(needle):
                 nonlocal buf
                 end=time.time()+12
@@ -162,7 +162,15 @@ def main():
                     if select.select([master],[],[],.1)[0]:buf+=os.read(master,65536)
                 buf=buf.split(needle, 1)[1]
             try:
-                wait_for(b'workers(test)[2]');
+                wait_for(b'workers(test)[2]')
+                wait_for(b'MODEL')
+                fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', 45, 160, 0, 0))
+                proc.send_signal(signal.SIGWINCH)
+                wait_for(b'RANKS')
+                wait_for(b'URL')
+                fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', 24, 80, 0, 0))
+                proc.send_signal(signal.SIGWINCH)
+                wait_for(b'MODEL')
                 os.write(master, b'e');wait_for(b'Ctrl+S review')
                 os.write(master, b'\x13');wait_for(b'Confirm patch')
                 os.write(master, b'n')

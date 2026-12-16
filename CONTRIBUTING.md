@@ -24,7 +24,7 @@ git pull --ff-only
 git switch -c feat/worker-inspector
 ```
 
-Keep each PR focused on one change. Describe what changed, link the relevant issue, and list the checks you ran. For dashboard changes, include a screenshot or terminal recording when it helps reviewers see the difference.
+Keep each PR focused on one change. Describe what changed, link the relevant issue, and list the checks you ran. For visual changes, embed a screenshot, render, or GIF in the PR description. Capture it with simulated or test data and include the terminal size when it affects the layout.
 
 Use a Conventional Commit title for the PR, such as `feat(tui): add worker inspector` or `fix(mesh): preserve member status on refresh`. Contributors can make as many commits as they need on their branch.
 

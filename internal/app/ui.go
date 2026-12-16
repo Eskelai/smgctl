@@ -24,6 +24,8 @@ type Result struct {
 	Message    string
 }
 type UI struct {
+	previousView                                            string
+	viewPositions                                           map[string]viewPosition
 	Root                                                    context.Context
 	Config                                                  Config
 	M                                                       Manager
@@ -178,8 +180,10 @@ func (u *UI) navigate(s string) {
 	switch s {
 	case "wk", "worker", "workers":
 		s = "workers"
-	case "ctx", "contexts":
+	case "ctx", "contexts", "gateways":
 		s = "ctx"
+	case "maintenance":
+		s = "paused"
 	case "paused", "loads", "models", "pd":
 	case "q", "quit":
 		u.Quit = true
@@ -188,10 +192,7 @@ func (u *UI) navigate(s string) {
 		u.Notice = "Unknown view: " + s
 		return
 	}
-	u.ViewName = s
-	u.Filter = ""
-	u.Selected = ""
-	u.ensureSelection()
+	u.showView(s)
 }
 func (u *UI) switchContext(n string) {
 	if u.Busy {
@@ -211,7 +212,9 @@ func (u *UI) switchContext(n string) {
 	u.M = m
 	u.Context = name
 	u.Snap = Snapshot{}
-	u.navigate("workers")
+	u.ViewName, u.previousView = "workers", ""
+	u.Filter, u.Selected = "", ""
+	u.viewPositions = nil
 	u.Notice = ""
 }
 func (u *UI) start(action string, w Obj, input string) func() Result {
@@ -333,8 +336,21 @@ func (u *UI) key(k string) func() Result {
 	case "q":
 		u.Quit = true
 	case "esc":
-		u.Filter = ""
-		u.ensureSelection()
+		if u.previousView != "" {
+			u.showView(u.previousView)
+			u.previousView = ""
+		} else {
+			u.Filter = ""
+			u.ensureSelection()
+		}
+	case "1", "2", "3", "4", "5", "6":
+		u.showView(dashboardViews[k[0]-'1'].key)
+	case "tab":
+		u.cycleView(1)
+	case "shift+tab":
+		u.cycleView(-1)
+	case "g", "G":
+		u.jumpToRow(k == "G")
 	case ":":
 		u.Mode = "command"
 		u.Input = ""
@@ -420,11 +436,8 @@ func (u *UI) render() string {
 	} else {
 		fmt.Fprintf(&b, " Snapshot %s | loads: %s\n", u.Snap.At.Format("15:04:05"), map[bool]string{true: "unavailable/stale", false: "cached"}[u.Snap.LoadErr != nil])
 	}
-	hint := "<c> Cordon  <u> Uncordon  <e> Patch  <a> Add  <Ctrl+D> Delete  <?> Help"
-	if len(u.M.C.members) > 0 || u.Opt.ReadOnly {
-		hint = ":workers  :paused  :pd  :loads  :models  :ctx  <?> Help"
-	}
-	b.WriteString(" " + fitCell(hint, w-1) + "\n")
+	fmt.Fprintln(&b, u.tabs(w))
+	fmt.Fprintln(&b, " "+fitCell(u.navigationHint(), w-1))
 	rs := u.rows()
 	fmt.Fprintf(&b, "┌%s┐\n", line)
 	fmt.Fprintf(&b, " %s(%s)[%d] filter:%s\n", u.ViewName, safeText(u.Context), len(rs), safeText(u.Filter))
@@ -468,7 +481,7 @@ func (u *UI) render() string {
 		v, _ := json.MarshalIndent(u.chosen(), "", "  ")
 		return "DETAIL (Esc to return)\n" + string(v)
 	case "help":
-		return "SMGCTL HELP\n:workers :paused :pd :loads :models :ctx :q\n/ filter | j/k or arrows | Enter detail/context\nd/y describe JSON | a add | e patch | c cordon | u uncordon\nCtrl+D delete | R reconcile | r refresh | Esc return\nAll mutations require confirmation.\n"
+		return "SMGCTL HELP\n1–6 views | Tab / Shift+Tab cycle | Esc back\n:workers :loads :models :pd :maintenance :gateways :q\n/ filter | j/k or arrows | g/G first/last | Enter inspect/connect\nd/y describe JSON | a add | e patch | c cordon | u uncordon\nCtrl+D delete | R reconcile | r refresh | Esc return\nAll mutations require confirmation.\n"
 	case "confirm":
 		target := str(u.Target, "url")
 		if u.Action == "create" || u.Action == "patch" {

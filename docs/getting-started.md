@@ -127,7 +127,11 @@ Run `smgctl tui` for interactive management or `smgctl --read-only tui` for insp
 | `j` / `k` or arrows | Move selection |
 | Enter | Inspect a worker or select a context |
 | `/` | Filter the current view |
-| `:workers`, `:paused`, `:pd`, `:loads`, `:models`, `:ctx` | Switch views |
+| `1`–`6` | Open Workers, Loads, Models, PD, Maintenance, or Gateways |
+| Tab / Shift+Tab | Cycle views |
+| `g` / `G` | Select the first or last row |
+| Esc | Close a prompt or return to the previous view |
+| `:workers`, `:loads`, `:models`, `:pd`, `:maintenance`, `:gateways` | Open a view by name |
 | `a` / `e` | Add a worker or patch the selection |
 | Ctrl+S | Validate and review a JSON or YAML manifest |
 | `c` / `u` | Cordon or uncordon |

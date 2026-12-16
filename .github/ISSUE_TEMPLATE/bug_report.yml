@@ -1,0 +1,37 @@
+name: Bug report
+description: Report a problem with the smgctl CLI or dashboard.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This report will be public. Remove tokens, passwords, private URLs and identifying details from commands, logs and screenshots.
+  - type: textarea
+    id: observed
+    attributes:
+      label: What happened?
+      description: Include the command or dashboard view where you noticed the problem.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: List the steps or keystrokes. For intermittent problems, describe how often they occur.
+  - type: input
+    id: versions
+    attributes:
+      label: smgctl and SMG versions
+      description: Run `smgctl version` and include the gateway version if known.
+      placeholder: smgctl v0.4.0, SMG 1.15.0
+  - type: textarea
+    id: context
+    attributes:
+      label: Logs and environment
+      description: Include relevant output or screenshots. For layout problems, include your terminal size. For routing problems, describe the proxy or mesh setup.

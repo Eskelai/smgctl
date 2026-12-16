@@ -1,0 +1,23 @@
+name: Feature request
+description: Suggest an improvement to smgctl.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem are you trying to solve?
+      description: Describe your workflow and where you get stuck or need a workaround.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What would you like smgctl to do?
+      description: An example command, output or dashboard interaction can help illustrate the idea.
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Share alternatives or related issues. Remove credentials and private gateway details from examples.

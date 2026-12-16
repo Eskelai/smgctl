@@ -59,4 +59,6 @@ Define the supported CLI and data formats, prove upgrades from earlier releases 
 
 ## Share feedback
 
-Comment on the relevant issue or [open a feature request](https://github.com/Eskelai/smgctl/issues/new?labels=enhancement). Include the operation you were trying to perform, your smgctl and SMG versions, and the behavior you expected. For layout problems, include the terminal dimensions. Remove credentials and private gateway details from examples.
+If an [existing issue](https://github.com/Eskelai/smgctl/issues) covers your feedback, add a comment there. For new topics, choose a form below.
+
+[Report a bug](https://github.com/Eskelai/smgctl/issues/new?template=bug_report.yml) · [Request a feature](https://github.com/Eskelai/smgctl/issues/new?template=feature_request.yml)
